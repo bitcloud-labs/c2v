@@ -338,7 +338,7 @@ Lapris agreed in principle to a **static** report built from `vehicles/*.toml`.
 | `platform_class` | enum `UUV, USV, UAV, UGV, OTHER` | Maps to C2 `VehicleClass` / CoT battle dimension |
 | `vertical_ref` | enum `DEPTH_DOWN, ALTITUDE_HAE, ALTITUDE_AGL, NONE` | From the C2 review's `vertical_ref` seam |
 | `mission_payload_formats` | repeated string | **draft.5 (Lapris §17 item 5):** mission formats, e.g. `json:lapris_json`, `cot:c2v_cot_1`. |
-| `command_payload_formats` | repeated string | **draft.5 (item 5):** command formats, advertised **separately** so `cot:c2v_cot_1` for missions does **not** authorize CCP-1 commands (those wait for V2/V5). Until then a vehicle advertises e.g. `json:lapris_json` here only, and C2 must not send `PAYLOAD_COT` commands. The combined `payload_formats` field is kept deprecated for one minor. |
+| `command_payload_formats` | repeated string | **draft.5 (item 5):** command formats, advertised **separately** so `cot:c2v_cot_1` for missions does **not** authorize CCP-1 commands (those wait for V2/V5). Until then a vehicle advertises e.g. `json:lapris_json` here only, and C2 must not send `PAYLOAD_COT` commands. **draft.5 r1 (M1-A item 5; Lapris @ 1c44689):** JSON operator commands use a **distinct profile id `json:c2v_cmd_1`** (the JSON command form `{"type":"PAUSE"}`, …), advertised here, while missions keep `json:lapris_json`. The deprecated combined `payload_formats` field mirrors both lists (missions then commands) and is kept for one minor. On a command row, `lapris_json` is accepted only as a **deprecated transitional alias**; C2 stamps `c2v_cmd_1` on new command rows and never emits the alias (removed at M2). Lapris M1-A now advertises `json:c2v_cmd_1`, so the lists agree. |
 | `mission_item_kinds` | repeated enum `WAYPOINT, LOITER, SURVEY_AREA, STATION_KEEP, …` | What the planner can take |
 | `commands` | repeated `CommandKind` | The vehicle's real vocabulary (Lapris today: PAUSE, RESUME, ABORT, RETURN_TO_BASE) |
 | `limits` | `{max_speed_mps, min/max_vertical_m, max_waypoints, max_mission_bytes, max_keepout_volumes}` | Fills ADR-004 `envelope` |
@@ -426,11 +426,13 @@ vehicle honours that cancel; once the tasking is executing, the cancel enters as
 `PENDING_APPROVAL` is only valid for `origin.ingress = TAK_DIRECT` (the vehicle gate is deciding). C2-only states
 (never sent by a vehicle): `QUEUED`, `SENT`, `EXPIRED` (as `CommandRoutes.kt` today).
 
+**M1 staged-ack binding (draft.5 r1, Lapris §17 items 1–2).** In M1 the vehicle posts a staged ack on the **legacy** endpoint `POST /api/v1/commands/{id}/ack`. The body is backward compatible: the legacy `{success, detail}` pair plus the staged fields `stage, reason, duplicate, ref_id, ref_kind, payload_format, content_sha256, seen_via` (`success` is derived from `stage`). There is **no `VALIDATED` stage** — a document that validates is `ACCEPTED`, one that fails is `REJECTED` — so any `VALIDATED` field is optional and never sent. **C2's JSON decoder ignores unknown fields** so the vehicle may add fields ahead of C2. The richer `POST /api/v1/vehicles/{id}/acks` endpoint, `GET …/missions/pending` and `POST …/capabilities` are **M2** (§14); M1 uses an in-process `CapabilityReport`.
+
 `ReasonCode` (closed set, extended additively): `UNSUPPORTED_VERSION, UNSUPPORTED_CAPABILITY, INVALID_PARAMS,
 VALIDATION_FAILED, DIGEST_MISMATCH, WRONG_VEHICLE, EXPIRED, STATE_CONFLICT, ALREADY_EXECUTING, SAFETY_VETO,
 KEEP_OUT_VIOLATION, ENVELOPE_VIOLATION, PREEMPTED, LINK_LOST, AUTH_FAILED, STORAGE_FAILED, INTERNAL`, plus new:
 `GATE_REJECTED` (vehicle TAK gate said no), `GATE_TIMEOUT`, `SENDER_NOT_ALLOWED` (TAK sender outside the vehicle
-allowlist), `DUPLICATE_TASKING` (same `tasking_key`, different content, original already executing),
+allowlist),
 `PREEMPTED_BY_C2`, `PREEMPTED_BY_TAK_DIRECT`. **draft.3** adds:
 - `SUPERSEDED`: a newer version in the same lineage replaced it (§10.4).
 - `TAK_DIRECT_DISABLED`: the effective switch is off (§10.5).
@@ -440,7 +442,7 @@ allowlist), `DUPLICATE_TASKING` (same `tasking_key`, different content, original
 
 **draft.4** adds `RATE_LIMITED`: a TAK sender over its abort/hold fast-path rate limit (§10.8).
 
-`DUPLICATE_TASKING` is **withdrawn**: under key v2, different content means a different key, so it is a supersede.
+`DUPLICATE_TASKING` is **withdrawn** and, as of **draft.5 r1 (M1-A item 8)**, is **removed from the closed set** (it is not represented in `lapris-c2-contract`): under key v2, different content means a different key, so it is a supersede.
 
 ### 4.5 `MissionStatus` (vehicle → C2; on every state change, plus at a profile-defined rate while executing)
 
@@ -524,7 +526,8 @@ tak_direct: (TakDirectTaskingReport) RECEIVED ──▶ PENDING_APPROVAL ──�
   Progress goes in `MissionStatus`, not in repeated acks.
 - **Mission upload:** `RECEIVED` (bytes in) → `ACCEPTED` (digest ok, validated, stored, ADR-0013) or
   `REJECTED(VALIDATION_FAILED | DIGEST_MISMATCH | KEEP_OUT_VIOLATION …)`. Starting it is a separate `START_MISSION`
-  unless `activation = STORE_AND_START`.
+  unless `activation = STORE_AND_START`. **draft.5 r1 (M1-A item 8):** in M1 `ACCEPTED` means **stored, not
+  started**, and `STORE_AND_START` is **not implemented** — a stored mission starts only on a later `START_MISSION`.
 - **Preemption:** a newer command that supersedes a running one (e.g. ABORT during RTB) ends the old one with
   `CANCELLED(PREEMPTED)`. When the newcomer came from the other origin, the old one ends with
   `PREEMPTED_BY_C2` / `PREEMPTED_BY_TAK_DIRECT`.
@@ -544,7 +547,10 @@ C2 never infers COMPLETED. C2 also never auto-resends after `RECEIVED`.
 
 1. Keep **one** bounded dedupe ledger for **all links** (C2 REST, SurfaceLink, acoustic, TAK direct), keyed by
    `command_id` / `mission_id` → `{last Ack, seen_via[], tasking_key?, content digest}`. Retention ≥ max TTL
-   (1 h is enough); persist across restart when the onboard library is configured.
+   (1 h is enough); persist across restart when the onboard library is configured. **draft.5 r1 (M1-A item 8):** the
+   M1-A ledger (`lapris-c2-contract`) uses a **bound of 4096 entries** and **3600 s retention**, persisted via an
+   atomic rewrite; it **stores** a caller-supplied `tasking_key` as a secondary index but does **not compute** the
+   c2v key.
 2. Also index the ledger by `tasking_key` and by lineage (`vehicle_id`, CoT `uid`) for supersede (§10.2, §10.4).
 3. Duplicate `command_id` from any link: **do not execute again**. Resend the last Ack with `duplicate = true`
    and the updated `seen_via`. This makes the 30 s lease re-claim, network retries, and the dual-path double
@@ -555,6 +561,30 @@ C2 never infers COMPLETED. C2 also never auto-resends after `RECEIVED`.
 6. Commands for one vehicle are applied in arrival order per origin. Each link keeps its own `seq`, and a late,
    lower-`seq` mission-control command from the same link is `REJECTED(STATE_CONFLICT)` if a newer one has already
    been applied. Ordering across origins is arbitration, which belongs to Lapris (§11).
+
+### 5.4 Claim rows and legacy rows (draft.5 r1, M1-A items 4, 7)
+
+The claim/lease rows C2 serves on the existing Ktor path gain **additive, camelCase** fields alongside today's typed
+row. All are optional so a legacy consumer is unaffected:
+
+| Field | Default when absent | Notes |
+|---|---|---|
+| `payloadFormat` | `json` | `json` or `cot`. |
+| `wireProfile` | `cot`→`c2v_cot_1`; `json` **command**→`c2v_cmd_1`; `json` **mission**→`lapris_json` | Default depends on `payloadFormat` **and** `refKind`. The `json:`/`cot:` prefix form is accepted and normalized. A profile that does not match → `VALIDATION_FAILED` (e.g. a `json` mission with `c2v_cmd_1`). |
+| `contentSha256` | (unset) | Hex digest per §6.5. |
+| `document` | (unset) | Exact payload bytes as UTF-8 text. |
+| `refKind` | `command` | One of `command`, `mission_upload`, `mission`. `cancel` is **not** supported in M1 → `UNSUPPORTED_CAPABILITY`. |
+| `taskingKey` | (unset) | Stored by the vehicle ledger, computed by C2 (the vehicle does not derive it, §5.3). |
+| `messageId` | (per transmission) | UUIDv7, **new on every (re)claim**; the `command_id`/`mission_id` stay the same (§5.3, §14). |
+
+**Legacy rows (item 7).** A legacy row that carries no `payloadFormat` is treated as `json`. If such a row names a
+`type` the vehicle does not recognise, it is **dropped silently** (today's behaviour — never an ack). But a row that
+**does** carry `payloadFormat` and names an **unknown command** is answered `UNSUPPORTED_CAPABILITY`, because the
+richer row is an explicit c2v claim and the vehicle must account for it.
+
+**Command payload profile (items 5; Lapris @ 1c44689).** JSON operator commands (`{"type":"PAUSE"}`, …) use the distinct profile id **`c2v_cmd_1`** (advertised as `json:c2v_cmd_1`), separate from the mission profile `json:lapris_json`. On a **command** row an absent `wireProfile` defaults to `c2v_cmd_1`; the accepted tokens are `c2v_cmd_1` / `json:c2v_cmd_1`, **plus** `lapris_json` / `json:lapris_json` as a **deprecated transitional alias** for legacy command rows only. **C2 stamps `c2v_cmd_1` on every new command row it authors and never sends the alias; the alias is removed at M2.** A JSON **mission** with `wireProfile = c2v_cmd_1` is `VALIDATION_FAILED`.
+
+**Rejected rows on the poll path (Lapris @ 1c44689).** A row C2 (or the vehicle) rejects is answered `REJECTED` on the legacy `POST /api/v1/commands/{id}/ack` (§4.4), and the **poll itself still succeeds** — one bad row does not fail the claim/lease poll or the sibling rows. C2 accepts a 2xx poll that carries both served rows and separately-acked rejections.
 
 ## 6. Payloads: `json` and `cot` (new in draft.3; replaces "Mission document (unchanged in v1)")
 
@@ -681,6 +711,11 @@ Consequences:
   the approved bytes replace the pending ones (Lapris plan §2.2). After execution, it is a `duplicate`.
 - **C2 changes geometry** (approve-with-modify). CTP-1 changes, so it is a new key under the same uid: a
   **supersede** (§10.4). This replaces draft.2's "CMD- + tasking_key" rule for modified taskings.
+- **`content_sha256` JSON binding (draft.5 r1, M1-A item 3).** On the REST/JSON surfaces the digest travels as
+  **hex text**: exactly 64 hex characters, an optional `0x` prefix, case-insensitive, equal to the SHA-256 of the
+  **unescaped** `document` / `commandJson` string (the exact payload bytes; no XML/JSON unescaping beyond reading the
+  string value, and no whitespace normalization). A malformed token or a mismatch → `REJECTED(DIGEST_MISMATCH)`; a
+  legacy row that omits the field is not checked.
 - **Hidden payload.** The `__c2v` **mission form** is honoured **only** when the payload arrived over `c2v` from C2
   (`ingress = c2`, digest verified). On Path B the vehicle ignores a mission form that a TAK client sent and uses its
   own defaults (Lapris plan §7: fill from vehicle config). The **task form** is the command itself, so it is read on
@@ -1157,7 +1192,7 @@ re-implementation, and each runs the vectors in CI:
   never starts new motion toward a destination.
 
 **Per-vehicle fast-path switch (Q-D28 closed, Lapris §17 item 1).** draft.4 proposed no off switch; **draft.5 adopts a
-per-vehicle switch** `[c2.tak] safety_fast_path` in `vehicles/*.toml`, **default `true` (on)**. It is advertised in
+per-vehicle switch** `[c2.tak] safety_fast_path` in `vehicles/*.toml`, **default `true` (on)** (bit cloud approved abort/hold skipping approval; Q-D28). A vehicle may **report `false`** until it implements the fast path — **Lapris's M1 build reports `false`** because the fast path is not implemented yet — and **C2 must not `AUTO_RELEASE` an abort/hold while a vehicle reports `false`** (the item goes to the normal review inbox). It is advertised in
 `CapabilityReport.tak_direct.safety_fast_path` and each `Heartbeat`. When **off**:
 - **Path A:** C2 must **not** `AUTO_RELEASE`. The item goes to the normal review inbox (`PENDING_REVIEW`); it is not
   auto-executed.
@@ -1269,6 +1304,7 @@ with that and states only what C2 does.
 | **v1.0-draft.3** | 2026-11-28 ~23:50 | **Lapris review of draft.2, plus bit cloud's CoT-payload direction (relayed by Lapris).**<br>**(a) CoT as a first-class payload:** `payload_format = json \| cot` on `MissionUpload`, `Command`, `Ack`, status and reports. c2v CoT Profile CCP-1 for missions (`b-m-r` + `__c2v` extension) and commands (`t-x-c2v-task` + `__c2v/task`). Hash/ID rules, C2 pre-send validation incl. a round-trip parity gate, ack references, JSON↔CCP-1 mapping table with the lossy items, parity vectors, new C2 components (§6). Replaces "the vehicle never sees CoT".<br>**(b) Tasking key v2** = uid + SHA-256 of the CTP-1 canonical payload, excluding time/start/stale. Normalization rules and the v2 vector plan (§3.2). `c2v-tak-v1` is withdrawn.<br>**(c) Supersede semantics** (same uid, changed payload): `SUPERSEDED` reason, `supersedes`/`superseded_by`, the executing-predecessor rule, review-inbox grouping and diff (§10.4). `DUPLICATE_TASKING` is withdrawn.<br>**(d) Direct-tasking enable switch:** C2 setting + `SET_TAK_DIRECT_TASKING` command AND vehicle `[c2.tak]` (default off). Both inputs and the effective state are in `CapabilityReport`/`Heartbeat`, and the C2 UI shows them (§10.5).<br>**(e) `sa_publisher = vehicle`:** C2 no longer publishes vehicle SA (§10.6).<br>**(f) Lapris field names adopted:** `origin.ingress` (C2 \| TAK_DIRECT), `origin.source` (POSEIDON_UI \| API \| TAK \| TAK_DIRECT), `tak_uid`, `tak_callsign`, `approval_id`; C2 reuses vehicle ids on approval (§3.1, §3.3).<br>**(g) Precedence** aligned to Lapris (newest Operator command, no ingress priority at the actuator) (§11).<br>**(h) Lapris positions P1–P4** recorded as proposals pending bit cloud (§10.7).<br>**(i) Shared library** (bit cloud via Lapris): a standalone, robot-agnostic repo (proposed `bitcloud-labs/c2v`) replaces the shared schema submodule. Layout, Rust/Kotlin(pbandk, KMP)/Swift bindings with buf codegen, SemVer tied to the contract major, profile versioning, vectors in every consumer's CI, ownership proposal, and the C2 move/stay split (§8). The neutral CoT extension `__c2v` replaces `__poseidon` (C2 draft) and `__lapris` (Lapris draft); the profile is renamed CCP-1 / `c2v_cot_1`.<br>**(j) Questions:** Q-D2/D3/D4/D7/D8 → proposed (pending bit cloud); Q-D5 → replaced by key v2 (pending captures); Q-D9 → designed. Q-D6 reframed for the library. New Q-D10–Q-D27. |
 | **v1.0-draft.4 (approved)** | 2026-11-28 ~23:59 | **Design approved by bit cloud** (directly to Poseidon), with his conditions applied.<br>**Provenance:** dual-path, CoT as a payload, the library `bitcloud-labs/c2v` and `__c2v` change from "relayed by Lapris" to **confirmed**. Lapris P1–P4 approved, with P3 amended.<br>**(1) Store-only:** two-person/two-identity approval **removed everywhere**. With C2 unreachable, direct taskings are **stored only** and never executed without approval. `VEHICLE_TWO_IDENTITY` removed and its proto number reserved (§3.3, §10.3).<br>**(2) Safety fast path:** abort and hold from allowlisted TAK senders skip approval on both paths. Post-abort action is limited to non-moving; resume and everything else still need approval. Adds safety implications, audit, a post-hoc acknowledge item, `SAFETY_FAST_PATH` approver kind and the `RATE_LIMITED` reason (§10.8).<br>**(3) TAK server:** none exists yet; dev/test on FreeTAKServer or OpenTAKServer in Docker; production server and CA deferred (§10.9).<br>**(4) Library:** in-house/private, license deferred (§8).<br>**(5) Kotlin vectors:** Lapris's rule that every Kotlin path passes the golden vectors bit-identically (§8.6.1).<br>**(6) Questions:** closed Q-D1–D4, D6–D9, D22; D5 reduced to a capture task; added Q-D28–D29. |
 | **v1.0-draft.5** | 2026-11-29 ~04:40 | **Lapris §17 interface input folded during the approved M0/M1 build (t8u).** (1) Split `payload_formats` into `mission_payload_formats` / `command_payload_formats` so `cot:c2v_cot_1` for missions does not authorize CCP-1 commands (§4.1, item 5). (2) Added `safety_fast_path` / `fast_path_rate_per_min` / `post_abort_action` to `CapabilityReport.tak_direct` (§4.1, item 6). (3) `PAUSE`/`HOLD` clarified as distinct wire values that are semantic aliases (§4.3, item 10). (4) **Q-D28 closed:** per-vehicle `[c2.tak] safety_fast_path` switch, default on, with off-behaviour; `RATE_LIMITED` 6/min per sender per vehicle; post-abort `HOLD`/`SAFE_STATE` from `vehicles/*.toml` (§10.8). (5) **Q-D29 closed:** TAK `EMERGENCY` never on the fast path, never Emergency priority (§10.8). (6) New §14 records M1 REST readiness, id-reuse confirmations, and the shared-library tags. No policy bit cloud had not already approved. |
+| **v1.0-draft.5 r1** | 2026-11-29 ~05:05 | **M1-A reconciliation** against Lapris crate `lapris-c2-contract` (branch `feat/tak-m1-c2v-intake`), **local only — nothing pushed**. (1) M1 staged acks ride the **legacy** `POST /api/v1/commands/{id}/ack`; the `…/vehicles/{id}/acks`, `GET …/missions/pending` and `POST …/capabilities` endpoints move to **M2** (§5.4, §14). (2) A staged ack = legacy `{success, detail}` plus `stage, reason, duplicate, ref_id, ref_kind, payload_format, content_sha256, seen_via`; there is **no `VALIDATED` stage**, and C2 decoding **ignores unknown fields** (§4.4). (3) `content_sha256` JSON binding: 64 hex chars, optional `0x`, case-insensitive, SHA-256 of the **unescaped** `document`/`commandJson` string (§6.5). (4) Claim-row additive camelCase fields `payloadFormat, wireProfile, contentSha256, document, refKind, taskingKey, messageId`, with defaults and a format/profile mismatch → `VALIDATION_FAILED`; `refKind` ∈ {command, mission_upload, mission}, `cancel` → `UNSUPPORTED_CAPABILITY` (§5.4). (5) Command payload profile is a distinct id `json:c2v_cmd_1` in `command_payload_formats` (missions keep `json:lapris_json`; deprecated `payload_formats` mirrors both); C2 stamps `c2v_cmd_1` on new command rows, accepts `lapris_json` only as a deprecated command-row alias, and a json mission with `c2v_cmd_1` → `VALIDATION_FAILED` (§4.1, §5.4). (6) **`safety_fast_path` keeps its approved default `true`** (Q-D28); a vehicle reports `false` until it implements the fast path (Lapris M1 does), and C2 must **not** `AUTO_RELEASE` while a vehicle reports `false` (§10.8). (7) A legacy row with an unknown `type` is dropped silently; a row carrying `payloadFormat` with an unknown command → `UNSUPPORTED_CAPABILITY` (§5.4). (8) Dedupe ledger cap **4096**, retention **3600 s**; it stores `taskingKey` but does **not** compute it; the `DUPLICATE_TASKING` reason is **removed**; mission `ACCEPTED` = **stored, not started**; `STORE_AND_START` is **not implemented** in M1 (§4.4, §5.1, §5.3). (9) gRPC `CommandAck` stays legacy `{command_id, success, detail}` — recorded as an **M2 gap** (§7, §14). |
 
 ## 13. Open questions
 
@@ -1284,7 +1320,7 @@ with that and states only what C2 does.
 | Q-D7 | Same TAK server/groups | **Closed:** P4 approved. The actual server and CA are deferred (no TAK server yet, §10.9) |
 | Q-D8 | Shared sender allowlist | **Closed:** P4 approved (C2 owns it, delivered to vehicles). Delivery mechanism: Q-D19 |
 | Q-D9 | C2 "direct disabled" switch | **Closed:** designed and approved (§10.5) |
-| Q-D28 | Safety fast-path tuning | **Closed (draft.5):** per-vehicle `[c2.tak] safety_fast_path` switch, default on, with off-behaviour (§10.8); `RATE_LIMITED` = 6/min per sender per vehicle, configurable; post-abort `HOLD`/`SAFE_STATE` from `vehicles/*.toml`. Adopts Lapris §17 items 1–3. |
+| Q-D28 | Safety fast-path tuning | **Closed (draft.5):** per-vehicle `[c2.tak] safety_fast_path` switch, **default on** (approved), with off-behaviour (§10.8); a vehicle reports `false` until it implements the fast path (Lapris M1 does), and C2 must not `AUTO_RELEASE` while a vehicle reports `false`; `RATE_LIMITED` = 6/min per sender per vehicle, configurable; post-abort `HOLD`/`SAFE_STATE` from `vehicles/*.toml`. Adopts Lapris §17 items 1–3. |
 | Q-D29 | TAK `EMERGENCY` on the fast path | **Closed (draft.5):** no. `EMERGENCY` always needs approval and never enters as Emergency priority (§10.8). Adopts Lapris §17 item 4. |
 | Q-D22 | Extension name and aliases | **Closed:** `__c2v` approved. `__lapris`/`__poseidon` decode aliases only behind a prototype flag, removed at library 1.0 |
 | Q-D5 | Tasking-key inputs | **Replaced** by key v2 (approved). Remaining is a **task**, not a question: capture real ATAK/WinTAK events against a Docker FreeTAKServer/OpenTAKServer for the vectors |
@@ -1330,16 +1366,36 @@ with that and states only what C2 does.
 M0 (shared library) and M1 (C2 CoT authoring) were built on the box under bit cloud's
 go-ahead (t8u), **local only — nothing pushed, no PRs**. Per-item resolutions:
 
-1. **Fast-path off switch** — adopted. `[c2.tak] safety_fast_path`, per vehicle, default on; off ⇒ no Path A `AUTO_RELEASE`, Path B abort/hold stored-only for review, stray `SAFETY_FAST_PATH` ⇒ `REJECTED(GATE_REJECTED)` (§10.8).
+1. **Fast-path off switch** — adopted. `[c2.tak] safety_fast_path`, per vehicle, **default on** (approved); a vehicle may report `false` until it implements the fast path (Lapris M1 reports `false`), and C2 must not `AUTO_RELEASE` while a vehicle reports `false`; off ⇒ no Path A `AUTO_RELEASE`, Path B abort/hold stored-only for review, stray `SAFETY_FAST_PATH` ⇒ `REJECTED(GATE_REJECTED)` (§10.8).
 2. **Rate limit** — adopted. `RATE_LIMITED` = 6/min **per sender per vehicle** (not vehicle-wide), sliding 60 s, configurable (`[c2.tak] fast_path_rate_per_min`). C2 enforces Path A; vehicle enforces Path B and re-checks Path A (§10.8).
 3. **Post-abort action** — confirmed. `HOLD` or `SAFE_STATE` from `vehicles/*.toml`; fast-path `RTB`/`RALLY` is a separate approval-gated item (§10.8).
 4. **TAK `EMERGENCY`** — confirmed off the fast path and never Emergency priority (§10.8, Q-D29).
 5. **Split mission/command format capability** — adopted. `mission_payload_formats` vs `command_payload_formats` (§4.1). C2 will not send `PAYLOAD_COT` commands unless `command_payload_formats` lists `cot:c2v_cot_1`.
 6. **Fast-path capability fields** — added to `CapabilityReport.tak_direct` (§4.1) and the proto (`proto/c2v/v1/capability.proto`).
-7. **M1 REST readiness.** The shared `MissionUpload` carries `payload_format` + `wire_profile` + `content_sha256` + `document` (§4.2). Surfaces for M1-A: `GET /api/v1/vehicles/{id}/missions/pending`, `POST …/acks` (staged `Ack`), `POST …/capabilities`. **Confirmed:** the existing Ktor claim/lease path reuses the same `command_id` / `mission_id` and only re-stamps a new `message_id` on re-claim (`CommandRoutes.kt` sets `status=SENT`, keeps `id`); M1 keeps this, which is the fix for double-execute. The new acks/capabilities/missions-pending route handlers are delivered as a patch (not yet merged).
+7. **M1 REST readiness (amended draft.5 r1, M1-A item 1).** The shared `MissionUpload`/claim row carries `payload_format` + `wire_profile` + `content_sha256` + `document` + the additive camelCase fields (§4.2, §5.4). **For M1, staged acks ride the legacy `POST /api/v1/commands/{id}/ack`** (backward-compatible body, §4.4); the richer `POST /api/v1/vehicles/{id}/acks`, `GET /api/v1/vehicles/{id}/missions/pending` and `POST /api/v1/vehicles/{id}/capabilities` endpoints are **deferred to M2**. M1 uses an **in-process `CapabilityReport`**; a POSTed report is an **M2** requirement. **Confirmed:** the existing Ktor claim/lease path reuses the same `command_id` / `mission_id` and only re-stamps a new `message_id` on re-claim (`CommandRoutes.kt` sets `status=SENT`, keeps `id`); M1 keeps this, which is the fix for double-execute.
 8. **No id reuse for different bytes** — **confirmed.** A `MSN-` / `CMD-` id is immutable per revision (ADR-006); a changed document is a new id. C2 stores `order_bytes` + `content_sha256` once and redeploys the stored bytes; it never re-mints bytes under an existing id. A typo'd-hash retry is **not** supported under the same id — correct a bad authoring by issuing a new id. So Lapris may safely reject a digest change under an existing id (`DIGEST_MISMATCH` / `STATE_CONFLICT`).
 9. **Proto-only tag** — cut: `c2v-proto-v0.1.0` at `/workspace/poseidon/code/c2v` (`proto/c2v/v1/*.proto`, protoc-validated). Lapris can start M1-A DTOs from it.
 10. **`PAUSE` vs `HOLD`** — **distinct wire values, semantic aliases** for one vehicle-defined hold (§4.3). Both accepted and advertised; mapping both to `Pause` (as Lapris M1 does) is correct.
 11. **`c2v-cot` + vectors tag** — cut: `c2v-cot-v1.0.0-alpha.0` at `/workspace/poseidon/code/c2v` (Rust crate + Kotlin module + `vectors/`). Vectors are **synthetic** `b-m-r` for now; real ATAK/WinTAK captures still required before freeze (Q-D5).
 
 **Lapris M1-A status (relayed):** on branch `feat/tak-m1-c2v-intake` in `bitcloud-labs/lapris` (pushed, no PR). It advertises only `json:lapris_json` and rejects CoT with `UNSUPPORTED_PAYLOAD_FORMAT` until the goldens pass — consistent with item 5 (split capability) and the M1-B sequencing.
+
+### 14.1 draft.5 r1 — M1-A reconciliation (Lapris `lapris-c2-contract`)
+
+Reviewed the pushed crate (branch `feat/tak-m1-c2v-intake`, no PR) and reconciled it into this doc and the local C2 M1 module/tests. **Local only — nothing pushed, no PRs.** What this revision pins:
+
+1. **Ack endpoint.** M1 staged acks use the **legacy `POST /api/v1/commands/{id}/ack`**. `…/vehicles/{id}/acks`, `GET …/missions/pending`, `POST …/capabilities` → **M2**. M1 reads capability **in-process**; a POSTed `CapabilityReport` is M2 (§4.1, §4.4, §14 item 7).
+2. **Staged ack shape.** Legacy `{success, detail}` + `stage, reason, duplicate, ref_id, ref_kind, payload_format, content_sha256, seen_via`. **No `VALIDATED` stage.** C2's decoder **ignores unknown fields** (§4.4).
+3. **`content_sha256`.** 64 hex, optional `0x`, case-insensitive, SHA-256 of the **unescaped** `document`/`commandJson` string — matches `lapris-c2-contract::digest::verify_content_sha256` (§6.5).
+4. **Claim row.** Additive camelCase fields with defaults; format/profile mismatch → `VALIDATION_FAILED`; `refKind` ∈ {command, mission_upload, mission}; `cancel` → `UNSUPPORTED_CAPABILITY` (§5.4).
+5. **Command profile.** `json:c2v_cmd_1` for commands, `json:lapris_json` for missions, deprecated `payload_formats` mirrored (§4.1). Commands in scope: `PAUSE, HOLD, RESUME, ABORT_MISSION, RETURN_TO_BASE`.
+6. **`safety_fast_path` default stays `true`** (approved, Q-D28). A vehicle reports `false` until it implements the fast path — **Lapris M1 reports `false`** — and **C2 must not `AUTO_RELEASE` while a vehicle reports `false`** (§10.8) — covered by a C2 test.
+7. **Legacy rows.** Unknown `type` dropped silently; `payloadFormat` + unknown command → `UNSUPPORTED_CAPABILITY` (§5.4).
+8. **Ledger.** Cap **4096**, retention **3600 s**; stores `taskingKey`, does not compute it; **no `DUPLICATE_TASKING`**; mission `ACCEPTED` = stored, not started; no `STORE_AND_START` in M1 (§4.4, §5.1, §5.3).
+9. **gRPC `CommandAck`** stays legacy `{command_id, success, detail}` — **M2 gap** (§7).
+
+**What Lapris still has to change (relayed back):**
+- **Resolved at Lapris @ 1c44689:** `command_payload_formats` now advertises **`json:c2v_cmd_1`** (missions stay `json:lapris_json`), and the deprecated `payloadFormats` lists both. The earlier M1-A snapshot emitted `json:lapris_json` for commands; that is fixed. All of `capability.rs` (split lists, `safetyFastPath=false`, `fastPathRatePerMin=6`, `postAbortAction=HOLD`) matches this doc.
+- **Command-row alias:** C2 accepts `lapris_json` on a legacy command row only as a deprecated alias and always stamps `c2v_cmd_1` on new command rows; confirm Lapris drops the alias at M2.
+- Confirm the staged ack is posted on the **legacy `commands/{id}/ack`** route for M1 (the crate models the ack body but the route wiring lives in the Poseidon-adapter; C2 now accepts the staged body there).
+- gRPC `CommandAck` upgrade to the staged shape is the shared **M2** item.
