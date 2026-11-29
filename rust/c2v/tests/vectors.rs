@@ -79,3 +79,23 @@ fn resend_same_key_edit_supersedes() {
         assert_ne!(k.tasking_key, base.tasking_key, "{sup} must supersede (new key)");
     }
 }
+
+/// M1 smoke (vehicle/sim decode path, via the SAME c2v crate Lapris consumes):
+/// take the C2-authored CCP-1 route, verify its content_sha256 as the vehicle
+/// would, decode it, and assert the resulting plan equals the lapris_json twin.
+/// This is the decode half of the Lapris sim's prepare_mission path; the real
+/// `lapris-sim` binary cannot be built here (see the delivery report).
+#[test]
+fn m1_sim_decode_path_runs_c2_authored_route() {
+    let c2_authored = read("cot-ccp1/transit-01/expected.cot.xml");
+    let claimed_sha = read("cot-ccp1/transit-01/expected.content_sha256");
+    // vehicle digest check (spec §4.2 DIGEST_MISMATCH)
+    let actual = format!("{}\n", content_sha256_hex(c2_authored.as_bytes()));
+    assert_eq!(actual, claimed_sha, "vehicle would reject DIGEST_MISMATCH");
+    // decode via the c2v crate -> plan
+    let plan_cot = decode_mission_ccp1(c2_authored.as_bytes()).unwrap().canonical();
+    // equals the JSON twin's plan (what today's JSON-only sim already runs)
+    let json_twin = read("payload-parity/v1/transit-01/mission.json");
+    let plan_json = decode_lapris_json(&json_twin).unwrap().canonical();
+    assert_eq!(plan_cot, plan_json, "CoT route must execute as the JSON mission does");
+}
