@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<event version="2.0" uid="TAK-ROUTE-1" type="b-m-r" how="h-e" time="2026-11-29T05:00:00Z" start="2026-11-29T05:00:00Z" stale="2026-11-29T06:00:00Z">
+  <point lat="37.7749000" lon="-122.4194000" hae="9999999.0" ce="9999999.0" le="9999999.0"/>
+  <detail>
+    <contact callsign="Route Alpha"/>
+    <link uid="w0" type="b-m-p-w" point="37.7749000,-122.4194000,9999999.0" callsign="SP" relation="c"/>
+    <link uid="w1" type="b-m-p-c" point="37.8000000,-122.4188000,9999999.0" callsign="CP1" relation="c"/>
+    <link_attr method="Watercraft" direction="Infil" routetype="Primary" order="Ascending Check Points"/>
+  </detail>
+</event>

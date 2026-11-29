@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<event version="2.0" uid="poseidon.sf.plan.MSN-POSEIDON-FIXTURE" type="b-m-r" how="h-g-i-g-o" time="2026-11-29T05:00:00.000Z" start="2026-11-29T05:00:00.000Z" stale="2026-11-30T05:00:00.000Z">
+  <point lat="37.7749000" lon="-122.4194000" hae="9999999.0" ce="9999999.0" le="9999999.0"/>
+  <detail>
+    <contact callsign="Transit SF-1"/>
+    <link uid="poseidon.sf.plan.MSN-POSEIDON-FIXTURE.wp.0" type="b-m-p-w" point="37.7749000,-122.4194000,9999999.0" callsign="WP-0" relation="c"/>
+    <link uid="poseidon.sf.plan.MSN-POSEIDON-FIXTURE.wp.1" type="b-m-p-c" point="37.7754000,-122.4188000,9999999.0" callsign="WP-1" relation="c"/>
+    <link_attr method="Watercraft" direction="Infil" routetype="Primary" order="Ascending Check Points"/>
+    <__c2v v="1.0" profile="c2v_cot_1">
+      <mission mission_id="MSN-POSEIDON-FIXTURE" vehicle_id="lapris-1" mission_type="TRANSIT" vertical_ref="DEPTH_DOWN" units="si"/>
+      <defaults speed_mps="0.772" vertical_m="12.00" radius_m="8.00"/>
+      <wp i="0" id="WP-0" behavior="TRANSIT" speed_mps="0.772" vertical_m="12.00" radius_m="8.00" loiter_s="0"/>
+      <wp i="1" id="WP-1" behavior="TRANSIT" speed_mps="0.772" vertical_m="12.00" radius_m="8.00" loiter_s="30"/>
+      <constraints max_vertical_m="50.00" min_vertical_m="1.00" max_speed_mps="2.572" max_duration_s="5400" max_comms_blackout_s="1200" min_battery_rtb_pct="25" min_battery_abort_pct="10"/>
+      <contingency on_comms_loss="HOLD" on_low_battery="RTB" on_geofence_breach="SURFACE" on_sensor_fault="CONTINUE" on_nav_degraded="SURFACE" max_comms_blackout_s="1200" rtb_battery_pct="25" abort_battery_pct="10">
+        <rally lat="37.7749000" lon="-122.4194000" vertical_m="0.00"/>
+      </contingency>
+    </__c2v>
+  </detail>
+</event>

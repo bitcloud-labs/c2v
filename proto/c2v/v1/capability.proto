@@ -1,0 +1,49 @@
+syntax = "proto3";
+package c2v.v1;
+option java_package = "io.bitcloud.c2v.proto.v1";
+
+// Spec §4.1 with draft.5 items 5 and 6 (Lapris §17).
+enum PlatformClass { PLATFORM_UNSPECIFIED = 0; UUV = 1; USV = 2; UAV = 3; UGV = 4; OTHER = 5; }
+enum VerticalRef { VREF_UNSPECIFIED = 0; DEPTH_DOWN = 1; ALTITUDE_HAE = 2; ALTITUDE_AGL = 3; NONE = 4; }
+enum PostAbortAction { POST_ABORT_UNSPECIFIED = 0; POST_ABORT_HOLD = 1; POST_ABORT_SAFE_STATE = 2; }
+
+message CapabilityReport {
+  repeated string contract_versions = 1;
+  PlatformClass platform_class = 2;
+  VerticalRef vertical_ref = 3;
+
+  // draft.5 item 5: mission and command payload formats advertised SEPARATELY, so
+  // advertising cot:c2v_cot_1 for missions does NOT authorize CCP-1 commands.
+  repeated string mission_payload_formats = 4; // e.g. ["json:lapris_json","cot:c2v_cot_1"]
+  repeated string command_payload_formats = 5; // e.g. ["json:lapris_json"] until V2/V5
+  // Deprecated combined field kept for one minor for back-compat; readers prefer 4/5.
+  repeated string payload_formats = 6 [deprecated = true];
+
+  repeated string mission_item_kinds = 7;
+  repeated string commands = 8;            // CommandKind wire names; PAUSE and HOLD both listed if supported (item 10)
+  TakDirect tak_direct = 9;
+  Software software = 10;
+}
+
+message TakDirect {
+  bool   supported = 1;
+  bool   local_enabled = 2;
+  bool   c2_enabled = 3;
+  bool   effective = 4;
+  repeated string accepted_cot_types = 5;
+  string gate_mode = 6;
+  bool   sa_publisher_vehicle = 7;
+  bool   reports_to_c2 = 8;
+
+  // draft.5 item 6 (Lapris §17.2 item 6):
+  bool   safety_fast_path = 9;        // item 1: per-vehicle switch, default true
+  uint32 fast_path_rate_per_min = 10; // item 2: per sender per vehicle, default 6
+  PostAbortAction post_abort_action = 11; // item 3
+}
+
+message Software {
+  string name = 1;
+  string version = 2;
+  string build_sha256 = 3;
+  string vehicle_config_sha256 = 4;
+}

@@ -1,0 +1,7 @@
+{
+  "ctp1": "ctp=1\ntype=b-m-r\nwp=0|b-m-p-c|37.7754000,-122.4188000,u|CP1\nwp=1|b-m-p-w|37.7749000,-122.4194000,u|SP\nra.direction=Infil\nra.method=Watercraft\nra.order=Ascending Check Points\nra.routetype=Primary\n",
+  "payload_sha256": "4cc652e5463b8e93aebdab5fbdcb6b52ef41248b274e71d05b8e3a627112768f",
+  "tasking_key": "37f64e628b6636a03d0813b8ffc00c42",
+  "relation_to_base": "supersedes",
+  "declared": "supersedes"
+}

@@ -1,0 +1,16 @@
+vehicle_id=lapris-1
+mission_type=TRANSIT
+vertical_ref=DEPTH_DOWN
+wp0=WP-0|37.7749000|-122.4194000|12.00|0.772|8.00|TRANSIT
+wp0_loiter=0
+wp1=WP-1|37.7754000|-122.4188000|12.00|0.772|8.00|TRANSIT
+wp1_loiter=30
+max_vertical_m=50.00
+min_vertical_m=1.00
+max_speed_mps=2.572
+max_duration_s=5400
+max_comms_blackout_s=1200
+min_battery_rtb_pct=25
+min_battery_abort_pct=10
+on_comms_loss=HOLD
+on_low_battery=RTB

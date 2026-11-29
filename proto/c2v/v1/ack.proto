@@ -1,0 +1,43 @@
+syntax = "proto3";
+package c2v.v1;
+option java_package = "io.bitcloud.c2v.proto.v1";
+import "c2v/v1/origin.proto";
+import "c2v/v1/mission_upload.proto";
+import "c2v/v1/common.proto";
+
+// Spec §4.4, §5. Staged ack. PENDING_APPROVAL only for TAK_DIRECT.
+enum AckStage {
+  STAGE_UNSPECIFIED = 0; RECEIVED = 1; PENDING_APPROVAL = 2; ACCEPTED = 3;
+  REJECTED = 4; EXECUTING = 5; COMPLETED = 6; FAILED = 7; CANCELLED = 8;
+}
+enum ReasonCode {
+  REASON_UNSPECIFIED = 0; UNSUPPORTED_VERSION = 1; UNSUPPORTED_CAPABILITY = 2;
+  INVALID_PARAMS = 3; VALIDATION_FAILED = 4; DIGEST_MISMATCH = 5; WRONG_VEHICLE = 6;
+  EXPIRED = 7; STATE_CONFLICT = 8; ALREADY_EXECUTING = 9; SAFETY_VETO = 10;
+  KEEP_OUT_VIOLATION = 11; ENVELOPE_VIOLATION = 12; PREEMPTED = 13; LINK_LOST = 14;
+  AUTH_FAILED = 15; STORAGE_FAILED = 16; INTERNAL = 17; GATE_REJECTED = 18;
+  GATE_TIMEOUT = 19; SENDER_NOT_ALLOWED = 20; PREEMPTED_BY_C2 = 21;
+  PREEMPTED_BY_TAK_DIRECT = 22; SUPERSEDED = 23; TAK_DIRECT_DISABLED = 24;
+  PAYLOAD_INVALID = 25; PAYLOAD_MISMATCH = 26; UNSUPPORTED_PAYLOAD_FORMAT = 27;
+  RATE_LIMITED = 28; // draft.4 §10.8
+}
+enum RefKind { REF_UNSPECIFIED = 0; COMMAND = 1; MISSION_UPLOAD = 2; CANCEL = 3; }
+enum ReceivedVia { VIA_UNSPECIFIED = 0; C2_REST = 1; C2_SURFACELINK = 2; C2_ACOUSTIC = 3; TAK_DIRECT = 4; }
+
+message Ack {
+  string ref_id = 1;
+  RefKind ref_kind = 2;
+  AckStage stage = 3;
+  ReasonCode reason = 4;
+  string detail = 5;
+  Timestamp vehicle_time = 6;
+  Origin origin = 8;
+  ReceivedVia received_via = 9;
+  bool duplicate = 10;
+  repeated ReceivedVia seen_via = 11;
+  PayloadFormat payload_format = 12;
+  bytes content_sha256 = 13;
+  string tasking_key = 14;
+  string cot_uid = 15;
+  string superseded_by = 16;
+}

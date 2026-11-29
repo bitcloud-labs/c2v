@@ -1,0 +1,9 @@
+syntax = "proto3";
+package c2v.v1;
+option java_package = "io.bitcloud.c2v.proto.v1";
+
+// UTC wall-clock timestamp (proto3 well-known Timestamp shape).
+message Timestamp {
+  int64 seconds = 1;
+  int32 nanos   = 2;
+}

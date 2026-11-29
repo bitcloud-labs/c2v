@@ -1,0 +1,48 @@
+syntax = "proto3";
+package c2v.v1;
+option java_package = "io.bitcloud.c2v.proto.v1";
+import "c2v/v1/common.proto";
+
+// Spec §3.3. One origin on every mission/command/ack/status/report.
+enum Ingress { INGRESS_UNSPECIFIED = 0; INGRESS_C2 = 1; INGRESS_TAK_DIRECT = 2; }
+enum Source {
+  SOURCE_UNSPECIFIED = 0; SOURCE_POSEIDON_UI = 1; SOURCE_API = 2;
+  SOURCE_TAK = 3; SOURCE_TAK_DIRECT = 4;
+}
+
+message Origin {
+  Ingress  ingress      = 1;
+  Source   source       = 2;
+  string   operator_id  = 3;
+  string   tak_uid      = 4;
+  string   tak_callsign = 5;
+  string   approval_id  = 6;
+  TakRef   tak          = 7;
+  Approval approval     = 8;
+}
+
+message TakRef {
+  string tasking_key    = 1;
+  string payload_sha256 = 2;
+  string event_uid      = 3;
+  string event_time     = 4;
+  string cot_type       = 5;
+  string tak_server_id  = 6;
+  bytes  raw_sha256     = 7;
+  repeated string supersedes = 8;
+}
+
+message Approval {
+  enum ApproverKind {
+    APPROVER_UNSPECIFIED = 0;
+    C2_OPERATOR          = 1;
+    reserved 2; reserved "VEHICLE_TWO_IDENTITY"; // removed (bit cloud 2026-11-28)
+    VEHICLE_STORE_ONLY   = 3;
+    NOT_REQUIRED         = 4;
+    UNKNOWN              = 5;
+    SAFETY_FAST_PATH     = 6; // §10.8
+  }
+  ApproverKind kind        = 1;
+  string       approver_id = 2;
+  Timestamp    decided_at  = 3;
+}

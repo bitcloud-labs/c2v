@@ -1,0 +1,24 @@
+syntax = "proto3";
+package c2v.v1;
+option java_package = "io.bitcloud.c2v.proto.v1";
+import "c2v/v1/origin.proto";
+import "c2v/v1/common.proto";
+
+enum PayloadFormat { PAYLOAD_UNSPECIFIED = 0; PAYLOAD_JSON = 1; PAYLOAD_COT = 2; }
+enum Activation { ACTIVATION_UNSPECIFIED = 0; STORE_ONLY = 1; STORE_AND_SELECT = 2; STORE_AND_START = 3; }
+
+// Spec §4.2. For M1-A, item 7: payload_format + content_sha256 + document required.
+message MissionUpload {
+  string mission_id = 1;
+  bytes  content_sha256 = 2;
+  PayloadFormat payload_format = 3;
+  string wire_profile = 4;      // lapris_json | c2v_cot_1
+  bytes  document = 5;          // exact bytes (bytes-as-contract)
+  Activation activation = 6;
+  Timestamp not_before = 7;
+  Timestamp expires_at = 8;
+  Origin origin = 9;
+  repeated string supersedes = 10;
+  uint32 chunk_index = 11;      // acoustic only
+  uint32 chunk_count = 12;
+}

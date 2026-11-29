@@ -1,0 +1,24 @@
+syntax = "proto3";
+package c2v.v1;
+option java_package = "io.bitcloud.c2v.proto.v1";
+import "c2v/v1/common.proto";
+import "c2v/v1/mission_upload.proto";
+import "c2v/v1/command.proto";
+import "c2v/v1/ack.proto";
+import "c2v/v1/capability.proto";
+
+// Spec §4. One envelope for all links. On gRPC it is AuthEnvelope.payload; on REST the JSON body.
+message Envelope {
+  string message_id = 1;      // UUIDv7 nonce, new on every retransmission
+  Timestamp sent_at = 2;
+  string vehicle_id = 3;
+  uint64 seq = 4;
+  string contract_version = 5; // "1.0"
+  oneof body {
+    MissionUpload mission_upload = 10;
+    Command command = 11;
+    Cancel cancel = 12;
+    Ack ack = 20;
+    CapabilityReport capabilities = 23;
+  }
+}

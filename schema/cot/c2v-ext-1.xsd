@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- __c2v extension, structure-normative for MAJOR 1 (spec §8.4). No XML namespaces
+     (version in the v attribute). Semantics and number formats: spec §3.2.1, §6.3. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="__c2v">
+    <xs:complexType>
+      <xs:choice>
+        <xs:sequence>
+          <xs:element name="mission" type="missionType"/>
+          <xs:element name="defaults" type="defaultsType"/>
+          <xs:element name="wp" type="wpType" maxOccurs="unbounded"/>
+          <xs:element name="constraints" type="constraintsType"/>
+          <xs:element name="zone_ref" type="zoneRefType" minOccurs="0" maxOccurs="unbounded"/>
+          <xs:element name="keepout" type="keepoutType" minOccurs="0" maxOccurs="unbounded"/>
+          <xs:element name="contingency" type="contingencyType" minOccurs="0"/>
+        </xs:sequence>
+        <xs:element name="task" type="taskType"/>
+      </xs:choice>
+      <xs:attribute name="v" use="required" type="xs:string"/>
+      <xs:attribute name="profile" use="required" type="xs:string"/>
+    </xs:complexType>
+  </xs:element>
+  <xs:complexType name="missionType">
+    <xs:attribute name="mission_id" use="required"/><xs:attribute name="vehicle_id" use="required"/>
+    <xs:attribute name="mission_type" use="required"/><xs:attribute name="vertical_ref" use="required"/>
+    <xs:attribute name="units" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="defaultsType">
+    <xs:attribute name="speed_mps" use="required"/><xs:attribute name="vertical_m" use="required"/>
+    <xs:attribute name="radius_m" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="wpType">
+    <xs:attribute name="i" use="required"/><xs:attribute name="id" use="required"/>
+    <xs:attribute name="behavior" use="required"/><xs:attribute name="speed_mps"/>
+    <xs:attribute name="vertical_m"/><xs:attribute name="radius_m"/><xs:attribute name="loiter_s"/>
+  </xs:complexType>
+  <xs:complexType name="constraintsType">
+    <xs:attribute name="max_vertical_m" use="required"/><xs:attribute name="min_vertical_m" use="required"/>
+    <xs:attribute name="max_speed_mps" use="required"/><xs:attribute name="max_duration_s" use="required"/>
+    <xs:attribute name="max_comms_blackout_s" use="required"/><xs:attribute name="min_battery_rtb_pct" use="required"/>
+    <xs:attribute name="min_battery_abort_pct" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="zoneRefType"><xs:attribute name="kind" use="required"/><xs:attribute name="id" use="required"/></xs:complexType>
+  <xs:complexType name="keepoutType">
+    <xs:attribute name="id" use="required"/><xs:attribute name="kind" use="required"/>
+    <xs:attribute name="category" use="required"/><xs:attribute name="lat" use="required"/>
+    <xs:attribute name="lon" use="required"/><xs:attribute name="radius_m" use="required"/>
+    <xs:attribute name="position_sigma_m"/><xs:attribute name="version" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="contingencyType">
+    <xs:sequence>
+      <xs:element name="rally" type="ptType" minOccurs="0"/>
+      <xs:element name="recovery" type="ptType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="on_comms_loss" use="required"/><xs:attribute name="on_low_battery" use="required"/>
+    <xs:attribute name="on_geofence_breach" use="required"/><xs:attribute name="on_sensor_fault" use="required"/>
+    <xs:attribute name="on_nav_degraded" use="required"/><xs:attribute name="max_comms_blackout_s" use="required"/>
+    <xs:attribute name="rtb_battery_pct" use="required"/><xs:attribute name="abort_battery_pct" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="ptType"><xs:attribute name="lat" use="required"/><xs:attribute name="lon" use="required"/><xs:attribute name="vertical_m" use="required"/></xs:complexType>
+  <xs:complexType name="taskType">
+    <xs:attribute name="command" use="required"/><xs:attribute name="target" use="required"/>
+    <xs:attribute name="command_id" use="required"/><xs:attribute name="mission_id"/>
+    <xs:anyAttribute processContents="skip"/>
+  </xs:complexType>
+</xs:schema>

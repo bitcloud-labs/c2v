@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "key_version": "c2v-tak-key-v2",
+  "profile": "c2v_cot_1",
+  "cases": [
+    {"vector": "cot-ccp1/transit-01", "content_sha256": "bc10eb179de96b561b8defa04148971457b9173116460b48aa99fa9ae9c83b77"},
+    {"vector": "cot-ccp1/command-abort-01", "content_sha256": "d738e35023318f3fea034dfe02626380bd64eaa9fb037e1b96ce50ab1e314395"},
+    {"vector": "tak-tasking-key/v2/case01-base", "tasking_key": "67e6f6afed8f0358c1ffa16fc151d63d", "relation": "same"},
+    {"vector": "tak-tasking-key/v2/case02-resend-bumped-time", "tasking_key": "67e6f6afed8f0358c1ffa16fc151d63d", "relation": "same"},
+    {"vector": "tak-tasking-key/v2/case03-remarks-rename", "tasking_key": "67e6f6afed8f0358c1ffa16fc151d63d", "relation": "same"},
+    {"vector": "tak-tasking-key/v2/case04-attr-order-entities", "tasking_key": "67e6f6afed8f0358c1ffa16fc151d63d", "relation": "same"},
+    {"vector": "tak-tasking-key/v2/case05-wp-uid-regen", "tasking_key": "67e6f6afed8f0358c1ffa16fc151d63d", "relation": "same"},
+    {"vector": "tak-tasking-key/v2/case06-edit-move", "tasking_key": "182e5017eda37b9a6ac8bbb8dde1ad69", "relation": "supersedes"},
+    {"vector": "tak-tasking-key/v2/case07-reorder", "tasking_key": "37f64e628b6636a03d0813b8ffc00c42", "relation": "supersedes"},
+    {"vector": "tak-tasking-key/v2/case08-invalid-lat", "invalid": true}
+  ]
+}

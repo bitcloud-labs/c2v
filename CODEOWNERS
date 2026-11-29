@@ -1,0 +1,8 @@
+# One approval from each side for the contract surface (spec §8.7).
+/proto/     @bitcloud-labs/c2-owners @bitcloud-labs/vehicle-owners
+/spec/      @bitcloud-labs/c2-owners @bitcloud-labs/vehicle-owners
+/schema/    @bitcloud-labs/c2-owners @bitcloud-labs/vehicle-owners
+/vectors/   @bitcloud-labs/c2-owners @bitcloud-labs/vehicle-owners
+# Bindings may be reviewed by the language owner alone when vectors are unchanged.
+/rust/      @bitcloud-labs/vehicle-owners
+/kotlin/    @bitcloud-labs/c2-owners

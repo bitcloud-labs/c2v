@@ -1,0 +1,7 @@
+{
+  "ctp1": "ctp=1\ntype=b-m-r\nwp=0|b-m-p-w|37.7749000,-122.4194000,u|SP\nwp=1|b-m-p-c|37.7754000,-122.4188000,u|CP1\nra.direction=Infil\nra.method=Watercraft\nra.order=Ascending Check Points\nra.routetype=Primary\n",
+  "payload_sha256": "5eafaa24f05d0ccca414742e8f8cb6c6bd62683fe8f36c0992434d44d94ac54b",
+  "tasking_key": "67e6f6afed8f0358c1ffa16fc151d63d",
+  "relation_to_base": "same",
+  "declared": "base"
+}

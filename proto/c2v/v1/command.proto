@@ -1,0 +1,40 @@
+syntax = "proto3";
+package c2v.v1;
+option java_package = "io.bitcloud.c2v.proto.v1";
+import "c2v/v1/origin.proto";
+import "c2v/v1/mission_upload.proto";
+import "c2v/v1/common.proto";
+
+// Spec §4.3. PAUSE and HOLD are DISTINCT wire values that are semantic aliases for
+// one vehicle-defined hold (draft.5 item 10). EMERGENCY is never on the fast path
+// (item 4). Fast-path-eligible kinds: PAUSE, HOLD, ABORT_MISSION (§10.8).
+enum CommandKind {
+  COMMAND_UNSPECIFIED = 0;
+  PAUSE = 1; HOLD = 2; RESUME = 3; ABORT_MISSION = 4; RETURN_TO_BASE = 5;
+  START_MISSION = 6; SELECT_MISSION = 7; SKIP_TO_ITEM = 8; SET_SPEED = 9;
+  SET_VERTICAL = 10; GOTO_POINT = 11; EMERGENCY = 12; REQUEST_STATUS = 13;
+  SET_TAK_DIRECT_TASKING = 14;
+}
+enum Priority { PRIORITY_UNSPECIFIED = 0; ROUTINE = 1; PRIORITY = 2; FLASH = 3; EMERGENCY_PRI = 4; }
+
+message Command {
+  string command_id = 1;
+  CommandKind kind = 2;
+  string mission_id = 3;
+  PayloadFormat payload_format = 4;
+  bytes  cot_payload = 5;     // CCP-1 t-x-c2v-task when payload_format = PAYLOAD_COT
+  Timestamp issued_at = 6;
+  Timestamp expires_at = 7;
+  Priority priority = 8;
+  Origin origin = 9;
+  repeated string preempts = 10;
+  map<string, string> params = 11; // typed SI params
+}
+
+message Cancel {
+  string target_id = 1;
+  enum TargetKind { TARGET_UNSPECIFIED = 0; COMMAND = 1; MISSION_UPLOAD = 2; }
+  TargetKind target_kind = 2;
+  string reason = 3;
+  Origin origin = 4;
+}
