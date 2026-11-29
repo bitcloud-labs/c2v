@@ -2,6 +2,9 @@ plugins {
     kotlin("jvm") version "2.1.0"
 }
 
+group = "io.bitcloud.c2v"
+version = "1.0.0-alpha.0"
+
 repositories { mavenCentral() }
 
 dependencies {
