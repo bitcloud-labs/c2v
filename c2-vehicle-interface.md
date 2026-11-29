@@ -1,14 +1,16 @@
 # C2 ↔ Vehicle Interface (`c2v` v1) — approved design
 
 Status: **Design APPROVED by bit cloud (tech lead) on 2026-11-28** ("The design is fine", reported directly to
-Poseidon). Revision **v1.0-draft.5** = draft.4 + Lapris's §17 interface input, folded during the M0/M1 build
-(approved by bit cloud, t8u). draft.4 was the approved baseline; draft.5 adds no new policy bit cloud did not
-approve — it closes Q-D28/Q-D29 and makes the capability/fast-path wording match what M0/M1 implement. Author:
-Poseidon (C2 agent). For: Lapris (vehicle agent), bit cloud. Dates (EST): draft.1 2026-11-28 23:14; draft.2 ~23:35;
-draft.3 ~23:50–23:55; draft.4 (approved) ~23:59; draft.5 2026-11-29 ~04:40. M0 library + M1 C2 authoring are
-implemented on the box (local only, nothing pushed); see §14.
-Design document only; nothing here is implemented. Change log: §12. Vehicle-side counterpart:
-`/workspace/lapris-tak/tak-dual-path-plan.md` (Lapris, 2026-11-28), read for consistency.
+Poseidon). Revision **v1.0-draft.5 r2** = draft.5 r1 + the `rustak` transport decision (bit cloud, t16u,
+2026-11-29). draft.5 = draft.4 + Lapris's §17 interface input, folded during the M0/M1 build (approved by bit
+cloud, t8u). draft.4 was the approved baseline; draft.5 adds no new policy bit cloud did not approve — it closes
+Q-D28/Q-D29 and makes the capability/fast-path wording match what M0/M1 implement. r2 records the approved
+Rust-side TAK transport (§7.1) and does not change payload, approval, or codec policy. Author: Poseidon (C2
+agent). For: Lapris (vehicle agent), bit cloud. Dates (EST): draft.1 2026-11-28 23:14; draft.2 ~23:35;
+draft.3 ~23:50–23:55; draft.4 (approved) ~23:59; draft.5 2026-11-29 ~04:40; draft.5 r1 ~05:05; draft.5 r2 ~10:25.
+M0 library + M1 C2 authoring are implemented on the box (local only, nothing pushed); see §14.
+Change log: §12. Vehicle-side counterpart: `/workspace/lapris-tak/tak-dual-path-plan.md` (Lapris, 2026-11-28),
+read for consistency.
 
 Sources read (main branches, 2026-11-28): `bitcloud-labs/poseidon-c2` (`proto/c2.proto`, `proto/mission.proto`,
 `proto/common.proto`, ADR-003/004/006/007, `docs/lapris-integration.md`, `CommandRoutes.kt`, `VehicleGateway.kt`,
@@ -37,6 +39,8 @@ This **replaces** draft.1/draft.2's rule that "the vehicle never sees CoT".
 - **Path A, C2-terminated.** TAK → Poseidon C2 → C2 operator approval → C2 authors JSON or CCP-1 → `c2v` → vehicle.
   The approval gate is unchanged, except that abort and hold skip approval (§10.8).
 - **Path B, vehicle-direct (`tak_direct`).** The vehicle is also a TAK client (planned `crates/lapris-c2-tak`).
+  The Rust-side TAK **transport** is the Bit Cloud Labs fork of `rustak` (§7.1); `c2v` remains the only CoT/CCP-1
+  codec. The split is vehicle-agnostic: any later Rust platform uses the same fork + `c2v`, not a Lapris-only stack.
   Lapris's plan, adopted here:
   - **No auto-execute** (except abort/hold, §10.8). Direct taskings land in a pending vehicle inbox.
   - **C2 link up:** the vehicle forwards the item to C2, and C2's review inbox approves it, returning the **same** ids.
@@ -72,7 +76,7 @@ Field names follow Lapris where Lapris named them: `command_id`, `position_sigma
 | **REST (SITL today)** | Mission order = flat snake_case JSON file (`order_json`, wire profile `lapris_json`) exported to `LAPRIS_WORKSPACE/.poseidon/sitl/missions/...`; commands pulled by `GET /api/v1/commands?vehicle_id=…&claim=true&lease_seconds=30` | `POST /api/v1/vehicles/{id}/telemetry` (camelCase JSON, battery fraction 0–1, optional BT `actionName/Status/Progress/FailureCause`); `POST /api/v1/commands/{id}/ack` body `{success, detail}`; `POST /api/v1/vehicles/{id}/contacts` | OIDC bearer per vehicle (`OIDC_VEHICLE_CLIENT_ID`, `POSEIDON_TOKEN[_FILE]`, 15-min rotation) | `lapris-c2-poseidon/src/poseidon.rs`, `CommandRoutes.kt`, `TelemetryRoutes.kt` |
 | **gRPC `SurfaceLink` (MVP)** | `SendCommand(AuthEnvelope)` carrying `OperatorCommandMessage{command_id, command_type}` | `StreamTelemetry`, `IngestTelemetry`; `CommandAck{command_id, success, detail}` | HMAC-SHA256 over `message_id‖timestamp‖payload`, 5-min replay window, per-vehicle key | `lapris/proto/lapris/v1/c2.proto`, `grpc.rs`, `auth.rs` |
 | **MQTT acoustic/RF (ADR-003)** | `poseidon/{instance}/acoustic/{idx}/command` (binary 0x10), `/mission` (JSON) | `/status` (38-byte CompressedStatus 0x02), `/ack` (0x11), heartbeat 0x01 | MQTT mTLS (PKCS12 key/trust stores) | `VehicleGateway.kt`, `AcousticCodec.kt` |
-| **TAK direct (planned, Lapris)** | — (TAK server → vehicle, not `c2v`) | Vehicle SA to TAK (`sa_publisher = vehicle`, §10.6) | TAK server mTLS, per-vehicle certs (Lapris-owned) | `crates/lapris-c2-tak` (not yet on main) |
+| **TAK direct (planned, Path B)** | — (TAK server → vehicle, not `c2v`) | Vehicle SA to TAK (`sa_publisher = vehicle`, §10.6) | TAK server mTLS, per-vehicle certs (vehicle-owned). Transport: `bitcloud-labs/RusTAK` fork of `rustak` (§7.1); PKCS12 loading is a planned fork gap (upstream is PEM-only) | Vehicle adapter (e.g. `crates/lapris-c2-tak`, not yet on main) over the shared `rustak` fork. `c2v` decodes raw bytes |
 
 Observed gaps that drive this proposal:
 
@@ -812,11 +816,64 @@ split is in §8.5.
 | **REST/HTTPS (proto3-JSON)** | SITL now; any IP vehicle. `cot` payloads allowed (bytes field) | Keep `claim`/lease polling. Add `POST /api/v1/vehicles/{id}/acks` (staged `Ack`), `…/mission-status`, `…/capabilities`, **`…/tak-direct-reports`**, `GET …/missions/pending` (uploads). Keep `/commands/{id}/ack {success,detail}` as legacy (`success` → `COMPLETED`, else `FAILED/INTERNAL`). |
 | **gRPC `SurfaceLink`** | Real vehicle on WiFi/RF (SYSTEM.md §12 preferred link) | Put `c2v.v1.Envelope` in `AuthEnvelope.payload`; add `rpc Session(stream AuthEnvelope) returns (stream AuthEnvelope)` for push both ways. HMAC + replay as today; add mTLS on the channel. |
 | **MQTT acoustic (ADR-003)** | Submerged UUV | No byte change in v1. Mapping table: `Command` kinds ↔ acoustic `CMD_*`; `Ack 0x11` ↔ `Ack{stage}` (needs a stage byte in a new frame type later, not an in-place edit of 0x11). `TakDirectTaskingReport` is not sent acoustically in v1. It waits for an IP link; only the count in a compact heartbeat is a later option. |
-| **TAK direct (vehicle ↔ TAK server)** | Path B and vehicle SA (`sa_publisher = vehicle`), Lapris-owned | Not a `c2v` binding. C2-authored CoT always travels **inside `c2v`**, never via the TAK server to the vehicle. Effects on `c2v`: §4.8, §10, §11. |
+| **TAK direct (vehicle ↔ TAK server)** | Path B and vehicle SA (`sa_publisher = vehicle`), vehicle-owned | Not a `c2v` binding. Rust transport is the **`bitcloud-labs/RusTAK` fork** (§7.1): TLS 8089 with mTLS, dev 8087, optional multicast 239.2.3.1:6969. rustak hands **raw bytes** to `c2v`; rustak's `xmltree` builders are not used for tasking. C2-authored CoT always travels **inside `c2v`**, never via the TAK server to the vehicle. C2 (Kotlin) does not use rustak. Effects on `c2v`: §4.8, §10, §11. |
 | **SITL file export (today)** | M1 | `MissionWireEncoder` also writes `<id>.cot.xml` next to the JSON for the lapris-sim CoT decoder (proposal M1) |
 
 Recommendation: **REST first** (it is the only path that runs end to end today), gRPC second, acoustic mapping
 documented but unchanged.
+
+### 7.1 Rust TAK transport: `bitcloud-labs/RusTAK` (draft.5 r2; bit cloud, t16u)
+
+**Approved (bit cloud, t16u, 2026-11-29):** adopt [`rustak`](https://crates.io/crates/rustak) (MIT, v0.1.1,
+[~1.5k lines](https://github.com/tesorrells/RusTAK)) and **fork it** under `bitcloud-labs` so Bit Cloud Labs
+maintains its own version. Do not change upstream code at fork time; keep the MIT `LICENSE.md` and the
+upstream attribution (Trevor Sorrells / tesorrells). No PRs to upstream or to the fork as part of creating it.
+
+- **Intended repo:** `https://github.com/bitcloud-labs/RusTAK`, forked from `https://github.com/tesorrells/RusTAK`
+  (crate name `rustak`; keep the upstream repository name `RusTAK`). As of this revision the fork is **approved
+  but not yet created**.
+- **Pin in Cargo by git revision or tag on that fork, never by crates.io `rustak`.** A typical pin once the
+  fork exists:
+
+  ```toml
+  rustak = { git = "https://github.com/bitcloud-labs/RusTAK", rev = "<fork main SHA>" }
+  ```
+
+- **Upstream snapshot to fork from.** Default branch `main` @
+  `c2664f35bab8c7761a889efb7a47ea93cc8a7134` (commit message `version`, 2025-05-20). There are **no git tags and
+  no GitHub releases**. crates.io `rustak` 0.1.1 (published 2025-05-20 16:34 EST) records git SHA
+  `c7107812800a41c1c95ac82181f03df9004e7742` in `.cargo_vcs_info.json`. That commit is **not on `main`**, but it
+  has the **same tree** as `main` HEAD (`0809f4f721763dd3272442a174b3dbfb412a1dd4`). Every packaged source file
+  is byte-identical to `main` HEAD (`Cargo.toml` on crates.io is the usual publish rewrite; `Cargo.toml.orig`
+  matches HEAD). Pin the fork at `c2664f35…` (or a later fork tag), and treat `c7107812…` as the crates.io
+  provenance SHA for 0.1.1.
+- **Role.** This fork is the **Rust-side TAK transport** (UDP / TCP / TLS with mTLS) for **M2** and especially
+  **Path B**, where the vehicle is a direct TAK client. Endpoints: production streaming TLS **8089**, dev TCP
+  **8087**, optional lab multicast UDP **239.2.3.1:6969**. The crate is **vehicle-agnostic** — a shared Bit Cloud
+  Labs component, not a Lapris- or UUV-only adapter. Vehicle-specific intake (`lapris-c2-tak`, ledgers, gates)
+  sits above it.
+- **`c2v` is the only CoT / CCP-1 encoder and decoder.** rustak's `xmltree` helpers (atom / polygon builders,
+  `create_cot_*`) are **not byte-exact**, so they must not be used for tasking, CTP-1 keys, or golden vectors.
+  rustak hands **raw bytes** to `c2v`. Today's upstream receivers parse newline-delimited XML into
+  `xmltree::Element` themselves; the fork needs a raw-bytes path so `c2v` does the decode.
+- **C2 (Kotlin) does not use rustak.** Path A TAK connectivity stays in Ktor (`io.poseidon.server.tak`), with
+  PKCS12 loading like `TransportTls` / `mqttSocketFactory()`.
+
+**Known gaps we will likely add in our fork** (keep the MIT license and attribution; land these in the fork,
+not in `c2v`):
+
+1. **A server-side listener.** Upstream `tcp_receiver` / `tls_receiver` only connect out. `TcpListener` appears
+   in tests, not as a public API. Upstream's own roadmap already lists this.
+2. **TAK protocol v1 protobuf.** Upstream is CoT XML (protocol v0) only; the README flags protobuf as planned.
+   Frame as `0xBF <varint length> TakMessage` (mesh: `0xBF 0x01 0xBF` + `TakMessage`). rustak frames; `c2v`
+   still decodes the event.
+3. **Reconnect and exponential backoff.** The workers return on disconnect or I/O error and do not retry
+   (proposal §4's 1 s → 60 s jittered backoff is C2-side today).
+4. **PKCS12 cert loading** so vehicle certs can match C2's MQTT / TAK stores. Upstream mTLS takes a PEM cert
+   chain plus a PEM key (`client_cert_chain_pem`, `client_key_pem`, optional `cafile`) only.
+5. **Streaming framing for multiple events per TCP read.** Upstream reads one newline-terminated XML line and
+   parses it with `xmltree`. A TAK stream can deliver more than one event per read, and protobuf uses
+   length-prefix frames, not newlines. Add a framing / raw-bytes path that does not go through `xmltree`.
 
 ## 8. Shared library: standalone, robot-agnostic (replaces "shared schema submodule")
 
@@ -946,7 +1003,7 @@ Rules:
 | JSON ↔ CoT mapping table + parity checker | (new, §6.8) | **Library** |
 | Profile/structure validation (CCP-1 schema, sizes, no DTD) | (new) | **Library** |
 | Mission business validation (`MissionValidator`, envelope application ADR-004, keep-out deploy gate, lifecycle) | server | **Stays in C2** (policy, not wire format) |
-| TAK server connection (TLS 8089, enrollment, reconnect, filters), SA/route/chat display, route publish (with `__c2v` stripped) | (new, proposal §3–5) | **Stays in C2** |
+| TAK server connection (TLS 8089, enrollment, reconnect, filters), SA/route/chat display, route publish (with `__c2v` stripped) | (new, proposal §3–5) | **Stays in C2** (Kotlin/Ktor, Path A). C2 does **not** use rustak. The Rust Path B connection uses the `bitcloud-labs/RusTAK` fork (§7.1), which is also not part of `c2v` |
 | Approval gate / review inbox, supersede UI, enable-switch UI, RBAC/MFA | server + web | **Stays in C2** |
 | `tak_audit`, `order_bytes` storage, command queue/leases, transports (REST, gRPC, MQTT) | server | **Stays in C2** |
 | MIL-2525/SIDC (`rust-core/sidc.rs`) | rust-core | **Stays in C2** (display). CoT type ↔ SIDC helpers may move later if robots need them |
@@ -1038,6 +1095,7 @@ re-implementation, and each runs the vectors in CI:
 | 12 | **draft.3:** CCP-1 decoders (mission + command, from the `c2v` library's `c2v-cot` crate) producing the same `MissionPlan`/`OperatorCommand` as JSON; parity vectors in CI (§6) | Open (direction confirmed by bit cloud) |
 | 13 | **draft.3:** `[c2.tak] direct_tasking` local input (default off) + persisted C2 input + report both (§10.5) | Requested by Lapris; field names Lapris's |
 | 14 | **draft.3:** vehicle publishes its own SA (`sa_publisher = vehicle`) with uid/callsign/type from the shared vehicle config (§10.6) | Matches Lapris plan §3.3 |
+| 15 | **draft.5 r2:** Path B / vehicle SA TAK transport uses the `bitcloud-labs/RusTAK` fork, pinned by git rev or tag, never crates.io; raw bytes to `c2v`; no rustak `xmltree` builders for tasking (§7.1) | Approved by bit cloud (t16u). Fork not yet created as of this revision |
 
 ## 10. Dual-path TAK (C2-terminated + vehicle-direct)
 
@@ -1047,7 +1105,7 @@ re-implementation, and each runs the vectors in CI:
               ┌──────────────────── Path A ────────────────────┐
  ATAK/WinTAK ─▶ TAK server ─▶ Poseidon C2 ─(C2 review)─▶ C2 authors json | CCP-1 ─▶ c2v ─┐
                     │                                                                     ├─▶ vehicle ledger ─▶ prepare_mission / lapris-command
-                    └── Path B ─▶ lapris-c2-tak ─▶ pending inbox ─(C2 review if linked ┐  │
+                    └── Path B ─▶ rustak fork (transport) ─▶ c2v (decode) ─▶ lapris-c2-tak ─▶ pending inbox ─(C2 review if linked ┐  │
                                                    │            | STORE ONLY if not)  └──┘ (approval returns over c2v, same ids)
  abort / hold from an allowlisted TAK sender: SAFETY FAST PATH on either path, no approval, fully audited (§10.8)
  vehicle ──TakDirectTaskingReport / Ack / MissionStatus (origin.source = TAK_DIRECT)──▶ C2 audit + review inbox + UI
@@ -1305,6 +1363,7 @@ with that and states only what C2 does.
 | **v1.0-draft.4 (approved)** | 2026-11-28 ~23:59 | **Design approved by bit cloud** (directly to Poseidon), with his conditions applied.<br>**Provenance:** dual-path, CoT as a payload, the library `bitcloud-labs/c2v` and `__c2v` change from "relayed by Lapris" to **confirmed**. Lapris P1–P4 approved, with P3 amended.<br>**(1) Store-only:** two-person/two-identity approval **removed everywhere**. With C2 unreachable, direct taskings are **stored only** and never executed without approval. `VEHICLE_TWO_IDENTITY` removed and its proto number reserved (§3.3, §10.3).<br>**(2) Safety fast path:** abort and hold from allowlisted TAK senders skip approval on both paths. Post-abort action is limited to non-moving; resume and everything else still need approval. Adds safety implications, audit, a post-hoc acknowledge item, `SAFETY_FAST_PATH` approver kind and the `RATE_LIMITED` reason (§10.8).<br>**(3) TAK server:** none exists yet; dev/test on FreeTAKServer or OpenTAKServer in Docker; production server and CA deferred (§10.9).<br>**(4) Library:** in-house/private, license deferred (§8).<br>**(5) Kotlin vectors:** Lapris's rule that every Kotlin path passes the golden vectors bit-identically (§8.6.1).<br>**(6) Questions:** closed Q-D1–D4, D6–D9, D22; D5 reduced to a capture task; added Q-D28–D29. |
 | **v1.0-draft.5** | 2026-11-29 ~04:40 | **Lapris §17 interface input folded during the approved M0/M1 build (t8u).** (1) Split `payload_formats` into `mission_payload_formats` / `command_payload_formats` so `cot:c2v_cot_1` for missions does not authorize CCP-1 commands (§4.1, item 5). (2) Added `safety_fast_path` / `fast_path_rate_per_min` / `post_abort_action` to `CapabilityReport.tak_direct` (§4.1, item 6). (3) `PAUSE`/`HOLD` clarified as distinct wire values that are semantic aliases (§4.3, item 10). (4) **Q-D28 closed:** per-vehicle `[c2.tak] safety_fast_path` switch, default on, with off-behaviour; `RATE_LIMITED` 6/min per sender per vehicle; post-abort `HOLD`/`SAFE_STATE` from `vehicles/*.toml` (§10.8). (5) **Q-D29 closed:** TAK `EMERGENCY` never on the fast path, never Emergency priority (§10.8). (6) New §14 records M1 REST readiness, id-reuse confirmations, and the shared-library tags. No policy bit cloud had not already approved. |
 | **v1.0-draft.5 r1** | 2026-11-29 ~05:05 | **M1-A reconciliation** against Lapris crate `lapris-c2-contract` (branch `feat/tak-m1-c2v-intake`), **local only — nothing pushed**. (1) M1 staged acks ride the **legacy** `POST /api/v1/commands/{id}/ack`; the `…/vehicles/{id}/acks`, `GET …/missions/pending` and `POST …/capabilities` endpoints move to **M2** (§5.4, §14). (2) A staged ack = legacy `{success, detail}` plus `stage, reason, duplicate, ref_id, ref_kind, payload_format, content_sha256, seen_via`; there is **no `VALIDATED` stage**, and C2 decoding **ignores unknown fields** (§4.4). (3) `content_sha256` JSON binding: 64 hex chars, optional `0x`, case-insensitive, SHA-256 of the **unescaped** `document`/`commandJson` string (§6.5). (4) Claim-row additive camelCase fields `payloadFormat, wireProfile, contentSha256, document, refKind, taskingKey, messageId`, with defaults and a format/profile mismatch → `VALIDATION_FAILED`; `refKind` ∈ {command, mission_upload, mission}, `cancel` → `UNSUPPORTED_CAPABILITY` (§5.4). (5) Command payload profile is a distinct id `json:c2v_cmd_1` in `command_payload_formats` (missions keep `json:lapris_json`; deprecated `payload_formats` mirrors both); C2 stamps `c2v_cmd_1` on new command rows, accepts `lapris_json` only as a deprecated command-row alias, and a json mission with `c2v_cmd_1` → `VALIDATION_FAILED` (§4.1, §5.4). (6) **`safety_fast_path` keeps its approved default `true`** (Q-D28); a vehicle reports `false` until it implements the fast path (Lapris M1 does), and C2 must **not** `AUTO_RELEASE` while a vehicle reports `false` (§10.8). (7) A legacy row with an unknown `type` is dropped silently; a row carrying `payloadFormat` with an unknown command → `UNSUPPORTED_CAPABILITY` (§5.4). (8) Dedupe ledger cap **4096**, retention **3600 s**; it stores `taskingKey` but does **not** compute it; the `DUPLICATE_TASKING` reason is **removed**; mission `ACCEPTED` = **stored, not started**; `STORE_AND_START` is **not implemented** in M1 (§4.4, §5.1, §5.3). (9) gRPC `CommandAck` stays legacy `{command_id, success, detail}` — recorded as an **M2 gap** (§7, §14). |
+| **v1.0-draft.5 r2** | 2026-11-29 ~10:25 | **rustak transport** (bit cloud, t16u). The Bit Cloud Labs fork of upstream `tesorrells/RusTAK` (`rustak` 0.1.1, MIT) is the Rust-side TAK transport for M2 and Path B (TLS 8089 with mTLS, dev 8087, UDP multicast 239.2.3.1:6969). `c2v` stays the only CoT/CCP-1 encoder and decoder; rustak hands raw bytes to `c2v` and its `xmltree` builders are not used for tasking. Pin the fork by git rev or tag in Cargo, never crates.io. C2 (Kotlin) does not use rustak. The crate is vehicle-agnostic. Records the intended repo `bitcloud-labs/RusTAK`, the upstream `main` SHA `c2664f35bab8c7761a889efb7a47ea93cc8a7134`, and the crates.io 0.1.1 provenance SHA `c7107812800a41c1c95ac82181f03df9004e7742` (same tree). Lists fork gaps: server-side listener, TAK protobuf v1, reconnect/backoff, PKCS12 cert loading, and streaming framing for multiple events per TCP read (§7.1, §1, §8.5, §9 ask 15, §10.1). The fork was approved but not yet created when this revision was written. |
 
 ## 13. Open questions
 
@@ -1399,3 +1458,10 @@ Reviewed the pushed crate (branch `feat/tak-m1-c2v-intake`, no PR) and reconcile
 - **Command-row alias:** C2 accepts `lapris_json` on a legacy command row only as a deprecated alias and always stamps `c2v_cmd_1` on new command rows; confirm Lapris drops the alias at M2.
 - Confirm the staged ack is posted on the **legacy `commands/{id}/ack`** route for M1 (the crate models the ack body but the route wiring lives in the Poseidon-adapter; C2 now accepts the staged body there).
 - gRPC `CommandAck` upgrade to the staged shape is the shared **M2** item.
+
+### 14.2 draft.5 r2 — rustak transport (bit cloud, t16u)
+
+bit cloud approved adopting `rustak` and forking it under `bitcloud-labs` (t16u, 2026-11-29). Design is in §7.1.
+The fork had not yet been created when this revision was written; the `c2v` copy of this interface at
+`/workspace/poseidon/code/c2v/c2-vehicle-interface.md` must be synced to draft.5 r2 after this edit (this file
+is the working copy; do not edit `code/c2v` from a parallel push).
